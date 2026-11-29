@@ -139,6 +139,12 @@ impl Fixture {
         ));
         std::fs::create_dir(&dir).unwrap();
         std::fs::write(dir.join("uptime"), "90061.5 1234\n").unwrap();
+        std::fs::write(
+            dir.join("meminfo"),
+            "MemTotal: 8388608 kB\nMemFree: 1048576 kB\nMemAvailable: 6291456 kB\nBuffers: 0 kB\nCached: 0 kB\nSwapCached: 0 kB\nActive: 0 kB\nInactive: 0 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\nDirty: 0 kB\nWriteback: 0 kB\nMapped: 0 kB\nShmem: 0 kB\nSlab: 0 kB\nCommitLimit: 0 kB\nCommitted_AS: 0 kB\nVmallocTotal: 0 kB\nVmallocUsed: 0 kB\nVmallocChunk: 0 kB\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("loadavg"), "1.20 0.80 0.40 2/300 1234\n").unwrap();
         let listener = UnixListener::bind(dir.join("docker.sock")).unwrap();
         let mock = Arc::new(Mutex::new(Mock::new()));
         let state = mock.clone();
@@ -170,7 +176,8 @@ impl Fixture {
     fn state(&self) -> AppState {
         let mut state = AppState::default();
         state.docker = Endpoint::Unix(self.dir.join("docker.sock"));
-        state.uptime_path = self.dir.join("uptime").to_string_lossy().into_owned();
+        state.proc_path = self.dir.clone();
+        state.disk_path = self.dir.clone();
         state
     }
     fn app(&self) -> Router {
@@ -302,6 +309,12 @@ async fn diagnostic_allowlist_excludes_sensitive_fields() {
     assert_eq!(c["nano_cpus"], 1500000000u64);
     assert_eq!(c["state_error"], "startup failed [REDACTED]");
     assert_eq!(data["host"]["cpus"], 4);
+    assert_eq!(data["host"]["memory_used_bytes"], 2147483648u64);
+    assert_eq!(data["host"]["load_average"], json!([1.2, 0.8, 0.4]));
+    let disk_total = data["host"]["disk_total_bytes"].as_u64().unwrap();
+    assert!(disk_total > 0);
+    assert!(data["host"]["disk_used_bytes"].as_u64().unwrap() <= disk_total);
+    assert!(data["host"]["disk_available_bytes"].as_u64().unwrap() <= disk_total);
     assert_eq!(c["ports"][0]["container_port"], "443/tcp");
     assert_eq!(c["ports"][0]["published"], json!([]));
     assert_eq!(c["ports"][2]["published"][0]["host_ip"], "127.0.0.1");
@@ -441,6 +454,9 @@ async fn minimal_home_links_to_focused_details_and_logs() {
     let app = f.app();
     let (_, home) = html(app.clone(), "/").await;
     assert!(home.contains("<title>docker-dash - test-host</title>"));
+    assert!(home.contains("<dd>1.20, 0.80, 0.40 (per CPU: 0.30, 0.20, 0.10)</dd>"));
+    assert!(home.contains("<dd>2.0 GiB / 8.0 GiB (25.0%)</dd>"));
+    assert!(home.contains("<dt>Disk used</dt><dd>"));
     let uri = link(&home, "web");
     assert_eq!(uri, "/containers/aaaaaaaaaaaa");
     assert!(!home.contains("<h3>Diagnostics"));

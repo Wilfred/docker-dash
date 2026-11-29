@@ -17,6 +17,8 @@ http-body-util = "0.1"
 humantime = "2"
 serde_urlencoded = "0.7"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time", "fs", "signal", "io-util", "sync"] }
+rustix = { version = "1.1.6", features = ["fs"] }
+procfs-core = { version = "0.18.0", default-features = false }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
