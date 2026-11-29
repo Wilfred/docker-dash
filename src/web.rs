@@ -55,6 +55,16 @@ fn pair(a: Option<u64>, b: Option<u64>) -> String {
             .map(|(a, b)| format!("{} / {}", human_bytes(a), human_bytes(b))),
     )
 }
+fn used_of(used: Option<u64>, total: Option<u64>) -> String {
+    match used.zip(total) {
+        Some((used, total)) if total > 0 => format!(
+            "{} ({:.1}%)",
+            pair(Some(used), Some(total)),
+            used as f64 / total as f64 * 100.0
+        ),
+        _ => "Unavailable".into(),
+    }
+}
 fn percent(value: Option<f64>) -> String {
     or_unavailable(value.map(|p| format!("{p:.2}%")))
 }
@@ -128,6 +138,38 @@ pub(super) async fn index(State(state): State<AppState>) -> Response {
                     .filter(|s| s.is_finite() && *s >= 0.0)
                     .map(|s| short_duration(s as u64)),
             ),
+        ),
+        ("CPUs", or_unavailable(data.host.cpus)),
+        (
+            "Load average (1m, 5m, 15m)",
+            or_unavailable(data.host.load_average.map(|load| {
+                let per_cpu = data
+                    .host
+                    .cpus
+                    .filter(|cpus| *cpus > 0)
+                    .map(|cpus| {
+                        let [a, b, c] = load.map(|l| l / cpus as f32);
+                        format!(" (per CPU: {a:.2}, {b:.2}, {c:.2})")
+                    })
+                    .unwrap_or_default();
+                format!("{:.2}, {:.2}, {:.2}{per_cpu}", load[0], load[1], load[2])
+            })),
+        ),
+        (
+            "Memory used",
+            used_of(data.host.memory_used_bytes, data.host.memory_bytes),
+        ),
+        (
+            "Disk used",
+            match (
+                used_of(data.host.disk_used_bytes, data.host.disk_total_bytes),
+                data.host.disk_available_bytes,
+            ) {
+                (used, Some(available)) if used != "Unavailable" => {
+                    format!("{used}, {} available", human_bytes(available))
+                }
+                (used, _) => used,
+            },
         ),
         ("Checked at (UTC)", data.checked_at),
     ];

@@ -19,6 +19,11 @@ sudo docker run -d --name docker-dash --restart unless-stopped \
 Open **http://127.0.0.1:8080**. Click a container for diagnostics or follow its
 logs link. Resource usage is available from the navigation bar.
 
+The home page reports host CPUs, load average, memory in use, and disk usage.
+Memory and load come from `/proc`, which is not namespaced inside a container.
+Disk usage is for the filesystem holding the dashboard's own root, which in a
+container is Docker's data directory.
+
 To share through Tailscale:
 
 ```sh

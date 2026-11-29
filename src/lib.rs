@@ -11,6 +11,7 @@ use serde_json::json;
 use std::{
     collections::VecDeque,
     net::IpAddr,
+    path::PathBuf,
     sync::{Arc, Mutex},
 };
 use tokio::sync::{OnceCell, Semaphore};
@@ -20,6 +21,7 @@ mod diagnostics;
 mod docker;
 mod engine;
 mod logs;
+mod machine;
 mod web;
 
 pub use engine::Endpoint;
@@ -27,7 +29,10 @@ pub use engine::Endpoint;
 #[derive(Clone)]
 pub struct AppState {
     pub docker: Endpoint,
-    pub uptime_path: String,
+    /// procfs mount used for host uptime, memory, and load.
+    pub proc_path: PathBuf,
+    /// Path whose filesystem is reported as the host disk.
+    pub disk_path: PathBuf,
     /// Host names accepted in addition to localhost, IP addresses, and `*.ts.net`.
     pub allowed_hosts: Vec<String>,
     snapshots: Arc<Mutex<VecDeque<logs::Snapshot>>>,
@@ -38,7 +43,8 @@ impl Default for AppState {
     fn default() -> Self {
         Self {
             docker: Endpoint::default(),
-            uptime_path: "/proc/uptime".into(),
+            proc_path: "/proc".into(),
+            disk_path: "/".into(),
             allowed_hosts: Vec::new(),
             snapshots: Arc::default(),
             requests: Arc::new(Semaphore::new(4)),
@@ -220,13 +226,17 @@ async fn overview(State(state): State<AppState>) -> ApiResult<diagnostics::Overv
         .map(|c| diagnostics::container(c, &images))
         .collect();
     containers.sort_by(|a, b| a.name.cmp(&b.name));
-    let host_uptime_seconds = tokio::fs::read_to_string(&state.uptime_path)
+    let host_uptime_seconds = tokio::fs::read_to_string(state.proc_path.join("uptime"))
         .await
         .ok()
         .and_then(|text| text.split_whitespace().next()?.parse::<f64>().ok());
+    let (proc_path, disk_path) = (state.proc_path.clone(), state.disk_path.clone());
+    let machine = tokio::task::spawn_blocking(move || machine::read(&proc_path, &disk_path))
+        .await
+        .unwrap_or_default();
     Ok(Json(diagnostics::Overview {
         docker_version,
-        host: host.into(),
+        host: diagnostics::Host::new(host, machine),
         host_uptime_seconds,
         containers,
         checked_at: Utc::now().to_rfc3339(),

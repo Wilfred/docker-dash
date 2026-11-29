@@ -1,7 +1,7 @@
 //! JSON returned by the dashboard. Each type is an explicit projection: never
 //! return Config, HostConfig, labels, commands, health-check output, mount
 //! paths, or environment variables wholesale.
-use super::docker;
+use super::{docker, machine::Machine};
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -23,9 +23,15 @@ pub(super) struct Host {
     pub architecture: Option<String>,
     pub cpus: Option<u64>,
     pub memory_bytes: Option<u64>,
+    pub memory_used_bytes: Option<u64>,
+    /// 1, 5, and 15 minute load averages.
+    pub load_average: Option<[f32; 3]>,
+    pub disk_total_bytes: Option<u64>,
+    pub disk_used_bytes: Option<u64>,
+    pub disk_available_bytes: Option<u64>,
 }
-impl From<docker::Info> for Host {
-    fn from(info: docker::Info) -> Self {
+impl Host {
+    pub fn new(info: docker::Info, machine: Machine) -> Self {
         Self {
             name: info.name,
             operating_system: info.operating_system,
@@ -33,6 +39,11 @@ impl From<docker::Info> for Host {
             architecture: info.architecture,
             cpus: info.ncpu,
             memory_bytes: info.mem_total,
+            memory_used_bytes: machine.memory_used_bytes,
+            load_average: machine.load_average,
+            disk_total_bytes: machine.disk_total_bytes,
+            disk_used_bytes: machine.disk_used_bytes,
+            disk_available_bytes: machine.disk_available_bytes,
         }
     }
 }
